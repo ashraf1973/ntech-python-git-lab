@@ -1,0 +1,68 @@
+name: Ntech Python CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_branch:
+        description: "Branch to checkout and build"
+        required: true
+        default: "main"
+        type: choice
+        options:
+          - main
+          - dev
+
+env:
+  IMAGE_NAME: ntech-python-git-lab
+  APP_PORT: 8000
+
+jobs:
+  validate-matrix:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.build_branch || github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: |
+          python -m pip install -r requirements.txt
+          python -c "import app; print('ok')"
+
+  build-and-push:
+    needs: validate-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.build_branch || github.ref_name }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    steps:
+      # Option A: mimic deploy steps with echo / fake script
+      # Option B: real SSH deploy using DEPLOY_* / EC2_* secrets
+      - name: Deploy (mimic or real)
+        run: |
+          echo "Deploying ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest"
+          echo "Mimic: ssh → docker pull → docker run → health check"
